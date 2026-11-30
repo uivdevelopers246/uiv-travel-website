@@ -169,10 +169,10 @@ Update `computeConfirmedSettlementTotalCents` / `orderBookingsFullyResolvedForSe
 
 ### RLS (mirror activities)
 
-- Buyer: `SELECT` own rows; cancel own `confirmed` via RPC.
-- Vendor: `SELECT` / approve-decline paths for `vendor_id` owned listings.
-- Admin: `FOR ALL` where `is_site_admin()`.
-- **No** authenticated `INSERT` for ordinary users.
+- Buyer: `SELECT` own rows; cancellation uses an authorized server flow.
+- Vendor: `SELECT` own listing bookings; approval/decline uses authorized service-role server paths.
+- Admin: `SELECT` all rows; mutations use authorized service-role server paths. The legacy `FOR ALL` policy remains a row filter.
+- **`authenticated` has SELECT-only table access**, including admin sessions; direct `cancel_accommodation_booking` execution is disabled for authenticated users.
 
 
 
@@ -184,7 +184,7 @@ Update `computeConfirmedSettlementTotalCents` / `orderBookingsFullyResolvedForSe
 | `create_accommodation_booking_after_setup` | Service role; overlap + insert `pending_approval`                                                     |
 | `cancel_accommodation_bookings_for_order`  | Service role; compensate fulfillment                                                                  |
 | `expire_pending_accommodation_bookings`    | Service role; SLA sweep → `expired`                                                                   |
-| `cancel_accommodation_booking`             | Authenticated; own `confirmed` → `cancelled`                                                          |
+| `cancel_accommodation_booking`             | Legacy; service role only. Buyer cancellation uses an authorized server flow.                          |
 | Confirm / decline                          | Prefer shared patterns with activity confirm/decline RPCs or typed service updates under existing RLS |
 
 

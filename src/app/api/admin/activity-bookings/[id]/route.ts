@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getUserRole } from "@/lib/auth/roles";
 import { setActivityBookingCompleted } from "@/lib/activity-bookings/service";
 import { isUuid } from "@/lib/activity-bookings/route-utils";
@@ -43,7 +44,7 @@ export async function PATCH(
   }
 
   try {
-    const booking = await setActivityBookingCompleted(supabase, id, {
+    const booking = await setActivityBookingCompleted(createServiceRoleClient(), id, {
       isAdmin: true,
     });
     return NextResponse.json(booking);

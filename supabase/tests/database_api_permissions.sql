@@ -174,6 +174,8 @@ begin
   select * into f from permission_fixture;
   perform set_config('request.jwt.claim.sub', f.admin::text, true);
   assert public.is_site_admin(), 'Admin checks terminate and recognize membership';
+  perform pg_temp.expect_permission_denied(format(
+    'update public.activity_bookings set status = %L where order_id = %L', 'completed', f.customer_order));
   assert exists (select 1 from public.profiles where id = f.buyer), 'Admins can manage the user directory';
   assert exists (select 1 from public.activities where id = f.other_activity), 'Admins see all listing drafts';
   insert into public.site_admins (user_id) values (f.other_buyer);
@@ -191,12 +193,15 @@ end $$;
 reset role;
 set local role service_role;
 do $$
-declare f record;
+declare f record; changed integer;
 begin
   select * into f from permission_fixture;
   perform set_config('request.jwt.claim.sub', '', true);
   assert exists (select 1 from public.orders where id = f.other_order), 'Server can access orders across users';
   assert exists (select 1 from public.activities where id = f.other_activity), 'Server can access unpublished listings';
+  update public.activity_bookings set status = 'completed' where order_id = f.customer_order;
+  get diagnostics changed = row_count;
+  assert changed = 1, 'Authorized server paths can mark activity bookings completed';
   insert into public.stripe_webhook_events (stripe_event_id) values ('permissions-test-' || f.customer_order);
   insert into public.notification_events (user_id, event_type, dedupe_key)
     values (f.buyer, 'order_receipt', 'permissions-test-' || f.customer_order);

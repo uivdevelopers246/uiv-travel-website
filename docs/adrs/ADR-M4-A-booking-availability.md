@@ -39,7 +39,7 @@ The deposit payment option is explicitly out of scope for MVP and deferred to a 
 
 **Cart vs capacity:** Items in the **shopping cart do not reserve capacity** (ADR-M4-B). Only rows in `activity_bookings` with qualifying statuses count toward slot capacity — in MVP, effectively **`confirmed`** bookings created after payment.
 
-**DB rule for booking creation:** RLS grants **no `INSERT` policy to `authenticated`** on `activity_bookings`. New rows are inserted only by the **Stripe webhook** (or other server paths) using the **service role** client, which bypasses RLS, and by **site admins** via the admin `FOR ALL` policy when acting with an admin JWT. This matches “paid checkout only” at the database boundary; ordinary users cannot mint bookings without going through payment fulfillment.
+**DB rule for booking creation:** **`authenticated` has SELECT-only table access** on `activity_bookings`, including admin sessions. New rows are inserted only by the **Stripe webhook** or other authorized server paths using the **service role** client, which bypasses RLS. The legacy admin `FOR ALL` policy does not grant table write privileges. This matches “paid checkout only” at the database boundary; ordinary users cannot mint bookings without going through payment fulfillment.
 
 ---
 
@@ -182,9 +182,9 @@ create policy "admins_all_slots" on availability_slots
 create policy "users_select_own" on activity_bookings
   for select to authenticated using (user_id = auth.uid());
 
--- No INSERT policy for authenticated. Inserts are performed by:
+-- Authenticated has SELECT-only table grants. Inserts are performed by:
 --   - Stripe webhook (service role; bypasses RLS) after successful payment — see ADR-M4-B
---   - Site admins via the policy below (FOR ALL includes INSERT)
+--   - Authorized administrative server paths using the service role
 -- Cart and checkout APIs must not insert into activity_bookings as the end user.
 
 -- Vendors see bookings on their activities
@@ -192,13 +192,13 @@ create policy "vendors_select_own_activity_bookings" on activity_bookings
   for select to authenticated
   using (vendor_id = (select id from vendors where owner_user_id = auth.uid()));
 
--- Admins manage all
+-- Legacy admin row filter; table grants still prevent authenticated writes
 create policy "admins_all_bookings" on activity_bookings
   for all to authenticated
   using (is_site_admin()) with check (is_site_admin());
 ```
 
-**User cancel:** Authenticated users do not get a broad `UPDATE` policy. They cancel via the **`cancel_activity_booking`** `SECURITY DEFINER` RPC (sets `status` to `cancelled` for their own `confirmed` row only). Other status transitions use the service layer with a server-side client (e.g. admin JWT with `FOR ALL`) or privileged paths as documented in ADR-M4-B.
+**User cancel:** Authenticated clients cannot update booking rows directly. They cancel via the **`cancel_activity_booking`** `SECURITY DEFINER` RPC (sets `status` to `cancelled` for their own `confirmed` row only). Other status transitions use authorized service-role server paths as documented in ADR-M4-B. Admin completion verifies the caller’s admin role before updating with the service-role client.
 
 **Fulfillment rollback (ADR-M4-B):** When the Stripe webhook partially inserts bookings and must **fail the whole order**, **`cancel_activity_booking`** is insufficient (it is scoped to the **caller's** row). **`cancel_activity_bookings_for_order(p_order_id)`** — `SECURITY DEFINER`, **`service_role` execute only** — cancels **`confirmed`** rows for that **`order_id`**. Canonical definition and usage are in [ADR-M4-B](./ADR-M4-shopping-cart-and-checkout.md).
 
@@ -226,7 +226,7 @@ create policy "admins_all_bookings" on activity_bookings
 | `GET` | `/api/activity-bookings/[id]` | Authenticated (not guest) | Single booking. **RLS** allows the booking owner, the activity’s vendor owner, or site admin. Response: one **`activity_bookings` row**. |
 | `POST` | `/api/activity-bookings/[id]/cancel` | Authenticated (not guest) | Cancels via `cancel_activity_booking` RPC (`confirmed` → `cancelled` for caller’s own row). Success: `{ ok: true }`. Bundled DB error (not found / not owned / not cancellable) → **400**. |
 
-**Creation path:** New bookings are **not** created via a public `POST /api/activity-bookings` in the MVP flow. They are created from the **Stripe webhook** after payment (ADR-M4-B), optionally preceded by a **“Book now”** UX that adds a line to the cart or starts checkout. **RLS enforces this:** `authenticated` has **no** `INSERT` on `activity_bookings`; the webhook uses the **service role**. **Admin/support** creation (if ever needed) uses a site-admin session (`FOR ALL` policy) or the same privileged server client — not the anon/publishable user role.
+**Creation path:** New bookings are **not** created via a public `POST /api/activity-bookings` in the MVP flow. They are created from the **Stripe webhook** after payment (ADR-M4-B), optionally preceded by a **“Book now”** UX that adds a line to the cart or starts checkout. **Table grants enforce this:** `authenticated` has **no** `INSERT` on `activity_bookings`; the webhook uses the **service role**. **Admin/support** creation (if ever needed) must verify the caller’s authority and use a service-role server client.
 
 ### Stripe Webhook
 
