@@ -81,11 +81,13 @@ Ownership for RLS: activity and accommodation rows are “owned” by the vendor
 
 Policies below reflect the consolidated vendors/activities migration (`20260129022541`) plus later additions: **accommodations** (`20260324120000_accommodations_and_vendor_profile.sql`) and **vendor owner self-update** on `vendors`. Column-level grants: `activities` (`20260119233304` + later), `accommodations` and `vendors` (`20260324120000`).
 
+The November 30 API-permissions repair explicitly restores these grants and column allowlists, makes vendor assignment admin-only, and limits browser access to booking ledgers to SELECT. The legacy admin `FOR ALL` booking policies remain row filters; administrative writes use authorized service-role paths.
+
 | Table | SELECT | INSERT | UPDATE | DELETE |
 |-------|--------|--------|--------|--------|
 | **activities** | **anon, authenticated:** published rows OR (authenticated and (vendor owner of row OR site admin)). | **authenticated:** with check vendor owner of `vendor_id` OR site admin. | **authenticated:** using/with check vendor owner of row OR site admin. | **authenticated:** using vendor owner of row OR site admin. |
 | **accommodations** | **anon, authenticated:** published rows OR (authenticated and (vendor owner of row OR site admin)). | **authenticated:** with check vendor owner of `vendor_id` OR site admin. | **authenticated:** using/with check vendor owner of row OR site admin. | **authenticated:** using vendor owner of row OR site admin. |
-| **vendors** | **authenticated:** own row (`owner_user_id` = auth.uid()) OR site admin. | **authenticated:** with check owner inserting for self OR site admin. | **authenticated:** site admin **or** vendor owner updating own row (`20260324120000`: policy `"Vendors update (owner)"` alongside `"Vendors update (admins only)"`). | **authenticated:** using site admin only. |
+| **vendors** | **authenticated:** own row (`owner_user_id` = auth.uid()) OR site admin. **anon:** public ID/name columns only. | **authenticated:** site admins only; users cannot assign themselves a vendor account. | **authenticated:** site admin **or** vendor owner updating own row (`20260324120000`: policy `"Vendors update (owner)"` alongside `"Vendors update (admins only)"`). | **authenticated:** using site admin only. |
 | **site_admins** | **authenticated:** own row (`user_id` = auth.uid()) for “read self”; “table access” policy: using/with check site admin for all. | Same “table access” policy (site admin only). | Same. | Same. |
 | **profiles** | **authenticated:** own profile (`id` = auth.uid()); plus policy “Site admins can view all profiles” (authenticated, using is_site_admin()). | **authenticated:** with check own profile (`id` = auth.uid()). | **authenticated:** using/with check own profile. | (No delete policy in migrations; default deny.) |
 
@@ -191,6 +193,8 @@ Unique: `vendors.owner_user_id` (one vendor per user).
 ## Migration Workflow
 
 Migrations live under `supabase/migrations/` and are applied in filename order (timestamp prefix). Typical commands: `supabase db push` (apply), `supabase db reset --local` (reset the local database and re-apply). Local resets also load `supabase/seed.sql` and `supabase/seed-data/itinerary-calendar.sql`, as configured under `[db.seed]` in `supabase/config.toml`.
+
+`20261130140000_restore_database_api_permissions.sql` repairs recreated databases whose migration history survived but API grants, admin helper settings, or activity-image bucket configuration did not. It explicitly sets application table/column and RPC permissions, restores non-recursive admin checks and missing read policies, and keeps vendor assignment admin-only. Guest vendor reads expose only ID/name; private intake columns remain owner/admin-only. Booking fulfillment and notification infrastructure remain service-role-only. `supabase/tests/database_api_permissions.sql` exercises guest, user, vendor, admin, and service roles with rollback fixtures. New tables and RPCs must declare their own grants in their migrations; this repair intentionally grants nothing automatically to future objects.
 
 **Order (as in repo):**
 
