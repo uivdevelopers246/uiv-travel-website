@@ -20,7 +20,7 @@ export type ActivityBooking =
 /**
  * Payload for creating a booking after successful payment (e.g. Stripe webhook).
  * Callers must use a **service role** Supabase client: the atomic RPC is not granted to
- * `authenticated`. Site admins may still insert via the admin table policy if needed.
+ * `authenticated`. Administrative inserts also require an authorized service-role path.
  */
 export type CreateActivityBookingAfterPaymentInput = {
   slot_id: string;
@@ -111,8 +111,8 @@ export async function getActivityBookingById(
 }
 
 /**
- * Sets a booking to **completed**. Caller must pass `isAdmin: true` only after verifying
- * admin role (e.g. `getUserRole` in the API route). RLS blocks non-admins if mis-called.
+ * Sets a booking to **completed**. Caller must verify the admin role before passing
+ * `isAdmin: true` with a service-role client; authenticated clients cannot update bookings.
  */
 export async function setActivityBookingCompleted(
   supabase: SupabaseClient<Database>,
